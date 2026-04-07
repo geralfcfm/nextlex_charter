@@ -1,0 +1,117 @@
+{
+  "retrieval": {
+    "recall_at_k": 0.8889,
+    "precision_at_k": 0.5143,
+    "mrr": 0.4476,
+    "reranker_calibration": 0.625,
+    "n_cases": 7
+  },
+  "grounding": {
+    "citation_accuracy": 1.0,
+    "citation_support_rate": 0.7,
+    "hallucination_rate": 0.0,
+    "failure_mode_precision": 0.8,
+    "n_cases": 10
+  },
+  "answer_quality": {
+    "correctness": 0.8833,
+    "rubric_score": 2.88,
+    "n_cases": 5
+  },
+  "cases": [
+    {
+      "id": "tc_001",
+      "query": "What is the maximum fine for a serious GDPR violation?",
+      "expected_failure_mode": "none",
+      "actual_failure_mode": "none",
+      "failure_mode_match": true,
+      "confidence": "medium",
+      "correctness": 1.0,
+      "rubric_score": 2.4
+    },
+    {
+      "id": "tc_002",
+      "query": "What rights does a data subject have regarding their personal data under GDPR?",
+      "expected_failure_mode": "none",
+      "actual_failure_mode": "none",
+      "failure_mode_match": true,
+      "confidence": "high",
+      "correctness": 0.75,
+      "rubric_score": 3.0
+    },
+    {
+      "id": "tc_003",
+      "query": "What are the conditions for lawful data processing under GDPR?",
+      "expected_failure_mode": "none",
+      "actual_failure_mode": "none",
+      "failure_mode_match": true,
+      "confidence": "high",
+      "correctness": 1.0,
+      "rubric_score": 3.0
+    },
+    {
+      "id": "tc_004",
+      "query": "Under the Apache 2.0 license, what must be included when redistributing the software?",
+      "expected_failure_mode": "none",
+      "actual_failure_mode": "none",
+      "failure_mode_match": true,
+      "confidence": "medium",
+      "correctness": 1.0,
+      "rubric_score": 3.0
+    },
+    {
+      "id": "tc_005",
+      "query": "What is the penalty for insider trading?",
+      "expected_failure_mode": "weak_retrieval",
+      "actual_failure_mode": "weak_retrieval",
+      "failure_mode_match": true,
+      "confidence": "low"
+    },
+    {
+      "id": "tc_006",
+      "query": "How long must personal data be retained?",
+      "expected_failure_mode": "ambiguous_question",
+      "actual_failure_mode": "ambiguous_question",
+      "failure_mode_match": true,
+      "confidence": "low"
+    },
+    {
+      "id": "tc_007",
+      "query": "What rights do California residents have and how do they differ from EU citizens?",
+      "expected_failure_mode": "weak_retrieval",
+      "actual_failure_mode": "weak_retrieval",
+      "failure_mode_match": true,
+      "confidence": "low"
+    },
+    {
+      "id": "tc_008",
+      "query": "What personal data rights do California consumers have under the CCPA?",
+      "expected_failure_mode": "none",
+      "actual_failure_mode": "none",
+      "failure_mode_match": true,
+      "confidence": "high",
+      "correctness": 0.6667,
+      "rubric_score": 3.0
+    },
+    {
+      "id": "tc_009",
+      "query": "What is the meaning of controller under GDPR?",
+      "expected_failure_mode": "insufficient_evidence",
+      "actual_failure_mode": "none",
+      "failure_mode_match": false,
+      "confidence": "medium"
+    },
+    {
+      "id": "tc_010",
+      "query": "xkj3 notify breach controller processor",
+      "expected_failure_mode": "weak_retrieval",
+      "actual_failure_mode": "weak_retrieval",
+      "failure_mode_match": true,
+      "confidence": "low"
+    }
+  ],
+  "regression_gate": {
+    "passed": true,
+    "failures": []
+  }
+}

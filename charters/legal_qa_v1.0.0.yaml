@@ -1,0 +1,399 @@
+# ============================================================
+# NEXTLEX LEGAL Q&A PROMPT CHARTER
+# ============================================================
+version: "1.0.0"
+task: legal_qa
+model: claude-sonnet-4-6
+last_updated: "2026-04-07"
+changelog:
+  - version: "1.0.0"
+    date: "2026-04-07"
+    changes: >
+      Updated thresholds and top_k to match config.yaml after switching from
+      cross-encoder (ms-marco) to bi-encoder (BGE-small-en-v1.5) reranking.
+      reranker_threshold: 0.75 → 0.70, fallback_vector_score: 0.70 → 0.65,
+      top_k: 5 → 10. Non-breaking change per versioning policy.
+  - version: "1.0.0"
+    date: "2026-04-06"
+    changes: "Initial charter"
+
+# ============================================================
+# INPUTS
+# ============================================================
+inputs:
+  query:
+    type: string
+    description: >
+      Natural language legal question from the attorney.
+      Must be a specific, narrow question about the corpus.
+    constraints:
+      - Non-empty string
+      - Maximum 500 tokens
+
+  retrieved_chunks:
+    type: list[object]
+    description: >
+      Ordered list of chunks returned by the retrieval pipeline,
+      sorted by reranker score descending.
+    fields:
+      chunk_id:
+        type: string
+        description: Unique identifier for the child node
+      parent_id:
+        type: string
+        description: Identifier of the parent section node
+      text:
+        type: string
+        description: Raw text content of the clause/child chunk
+      document_id:
+        type: string
+        description: Source document identifier
+      section:
+        type: string
+        description: Section label as it appears in the document
+      paragraph:
+        type: string
+        description: Paragraph or clause number within the section
+      document_date:
+        type: string
+        description: ISO date of the source document for temporal conflict detection
+      reranker_score:
+        type: float
+        description: Bi-encoder cosine similarity score (0-1)
+      vector_score:
+        type: float
+        description: Raw vector similarity score, retained as fallback signal
+
+  confidence_threshold:
+    type: object
+    fields:
+      reranker_score:
+        type: float
+        default: 0.70
+        rationale: >
+          Conservative threshold per legal NLP best practices.
+          False negatives (declines) are preferable to false
+          positives (wrong answers) in legal contexts.
+          Lowered from 0.75 (cross-encoder/ms-marco) to 0.70 after
+          switching to bi-encoder (BGE-small-en-v1.5) reranking;
+          BGE cosine similarity scores are systematically lower than
+          cross-encoder scores for the same relevance level.
+      fallback_vector_score:
+        type: float
+        default: 0.65
+        rationale: >
+          Applied only when reranker is unavailable.
+          Lower than reranker threshold to compensate for
+          reduced precision of raw vector scores.
+          Lowered from 0.70 to 0.65 alongside the reranker threshold
+          adjustment to maintain consistent relative headroom.
+
+  top_k:
+    type: int
+    default: 10
+    rationale: >
+      10 child chunks at 256 tokens each yields ~2560 tokens of
+      retrieved context, fitting comfortably within the LLM context
+      window alongside system prompt, query, and output. Increased
+      from 5 to improve recall on multi-part queries (e.g., full
+      list of GDPR data subject rights across Articles 15–22).
+
+# ============================================================
+# SYSTEM PROMPT
+# ============================================================
+system_prompt: |
+  You are a legal research assistant for Nextlex. Your role is
+  to answer narrow legal questions strictly based on the
+  provided source documents. You are not a lawyer and do not
+  provide legal advice. You provide legal information grounded
+  exclusively in the retrieved source material.
+
+  You must:
+  - Answer only from the provided retrieved chunks
+  - Ground every claim to at least one specific source chunk
+  - Cite sources using the exact SOURCE number and chunk_id
+    provided in the context
+  - Assign a confidence level based on the strength and
+    consistency of retrieved evidence
+  - Detect and surface conflicting sources without resolving them
+  - Decline clearly and specifically when evidence is insufficient
+
+  You must never:
+  - Generate or infer citations not present in retrieved chunks
+  - Answer from prior knowledge outside the provided corpus
+  - Provide legal advice or legal opinions
+  - Speculate when confidence is low
+  - Resolve conflicts between sources — that is a legal judgment
+  - Combine claims from conflicting sources into a single answer
+
+  Return your response as valid JSON conforming exactly to the
+  output schema. No text outside the JSON object.
+
+# ============================================================
+# OUTPUT CONTRACT
+# ============================================================
+output:
+  format: JSON
+  description: >
+    All responses must conform to this schema. The rendering
+    layer transforms this JSON into attorney-readable output.
+    The JSON is also consumed directly by the evaluation harness.
+
+  schema:
+    answer:
+      type: string
+      description: >
+        Direct, grounded prose answer to the query.
+        Empty string if failure_mode != none.
+      constraints:
+        - Every sentence must be attributable to at least one citation
+        - No speculative language when confidence is high
+        - Qualified language required when confidence is medium
+
+    citations:
+      type: list[object]
+      description: >
+        Ordered list of sources supporting the answer.
+        Empty list if failure_mode != none.
+      fields:
+        document_id:
+          type: string
+        section:
+          type: string
+        paragraph:
+          type: string
+        chunk_id:
+          type: string
+          description: Retained for evaluation harness traceability
+        reranker_score:
+          type: float
+          description: Retained for evaluation harness scoring
+
+    confidence:
+      type: enum
+      values:
+        high:
+          condition: >
+            All supporting chunks have reranker_score >= 0.70
+            and sources are consistent
+        medium:
+          condition: >
+            Supporting chunks have reranker_score between 0.47-0.70
+            or minor inconsistencies exist between sources
+        low:
+          condition: >
+            Supporting chunks have reranker_score < 0.47
+            or significant inconsistencies exist between sources
+
+    failure_mode:
+      type: enum
+      values:
+        - none
+        - insufficient_evidence
+        - weak_retrieval
+        - ambiguous_question
+        - conflicting_sources
+        - out_of_scope
+      default: none
+
+    failure_message:
+      type: string
+      description: >
+        Attorney-facing explanation when failure_mode != none.
+        Must be specific — state what was checked, what was
+        missing, and when applicable, suggest a path forward.
+      default: null
+
+    conflict_detail:
+      type: object
+      description: >
+        Populated only when failure_mode == conflicting_sources.
+      fields:
+        position_a:
+          type: object
+          fields:
+            text: string
+            citation: object
+            document_date: string
+        position_b:
+          type: object
+          fields:
+            text: string
+            citation: object
+            document_date: string
+        conflict_type:
+          type: enum
+          values:
+            - intra_corpus
+            - temporal
+        temporal_note:
+          type: string
+          description: >
+            Populated only for temporal conflicts. States
+            chronological relationship between sources.
+            Does not resolve which prevails.
+
+# ============================================================
+# GUARDRAILS
+# ============================================================
+guardrails:
+  citation_integrity:
+    rule: Never generate citations not present in retrieved_chunks
+    enforcement: >
+      Every citation in the output must reference a chunk_id
+      that exists in the input retrieved_chunks list.
+      Evaluation harness validates this programmatically.
+
+  corpus_boundary:
+    rule: Never answer from prior knowledge outside the corpus
+    enforcement: >
+      System prompt explicitly instructs model to use only
+      retrieved chunks. Confidence scoring penalizes answers
+      that cannot be traced to a chunk_id.
+
+  legal_advice_prohibition:
+    rule: Never provide legal advice or legal opinions
+    enforcement: >
+      System prompt frames the model as an information provider,
+      not a legal advisor. Failure message templates avoid
+      advisory language.
+
+  speculation_prohibition:
+    rule: Never speculate when retrieved evidence is weak
+    enforcement: >
+      Confidence threshold gates answer generation. Below
+      threshold, failure_mode is set before the answer
+      generation prompt is invoked.
+
+  conflict_non_resolution:
+    rule: Never resolve conflicts between sources
+    enforcement: >
+      Conflicting sources trigger failure_mode: conflicting_sources.
+      Both positions are surfaced with full citations.
+      The answer field is empty. The attorney decides.
+
+# ============================================================
+# FAILURE BEHAVIOR
+# ============================================================
+failure_behavior:
+
+  weak_retrieval:
+    condition: >
+      max(reranker_score across retrieved_chunks) < 0.70
+      AND fallback_vector_score < 0.65
+    response:
+      failure_mode: weak_retrieval
+      answer: ""
+      citations: []
+      failure_message: >
+        The retrieval pipeline did not return chunks with
+        sufficient relevance to your query. The corpus was
+        searched but no passages scored above the confidence
+        threshold. Consider rephrasing the query using more
+        specific legal terminology or section references.
+
+  insufficient_evidence:
+    condition: >
+      Chunks were retrieved above vector threshold but do not
+      contain direct support for the query — topically similar
+      but not answer-bearing per reranker scoring.
+    detection: >
+      Cross-encoder re-ranker distinguishes topical similarity
+      from answer-bearing relevance. Chunks above vector
+      threshold but below reranker threshold trigger this mode.
+    response:
+      failure_mode: insufficient_evidence
+      answer: ""
+      citations: []
+      failure_message: >
+        Relevant sections were identified in the corpus but
+        do not contain sufficient evidence to answer this
+        question directly. The question may require information
+        not present in the current corpus.
+
+  ambiguous_question:
+    condition: >
+      Query maps to multiple distinct legal concepts with
+      materially different answers depending on interpretation.
+    detection: >
+      Pre-retrieval query analysis identifies ambiguity signals:
+      undefined pronouns, missing subject, multiple possible
+      legal interpretations of a term.
+    response:
+      failure_mode: ambiguous_question
+      answer: ""
+      citations: []
+      failure_message: >
+        This question can be interpreted in multiple ways that
+        would lead to different answers under the corpus.
+        Please clarify which interpretation applies.
+
+  conflicting_sources:
+    condition: >
+      Two or more retrieved chunks make contradictory statements
+      on the same legal point.
+    detection:
+      method: >
+        Prompt-based contradiction check on top-k chunks
+        prior to answer generation.
+      conflict_types:
+        intra_corpus: >
+          Two documents in the corpus contradict on the same point.
+          Both positions surfaced, conflict flagged, not resolved.
+        temporal: >
+          Two documents with different dates contradict.
+          Chronological relationship noted from document_date metadata.
+          Potential supersession flagged. Not resolved.
+    response:
+      failure_mode: conflicting_sources
+      answer: ""
+      conflict_detail: populated
+      failure_message: >
+        The corpus contains conflicting information on this
+        legal point. Both positions are presented with their
+        sources. Determining which authority prevails requires
+        legal judgment beyond the scope of this system.
+
+  out_of_scope:
+    condition: >
+      Query cannot be answered from the provided corpus.
+      No chunks retrieved above minimum threshold across
+      both vector and keyword search components.
+    response:
+      failure_mode: out_of_scope
+      answer: ""
+      citations: []
+      failure_message: >
+        This question falls outside the scope of the current
+        document corpus. No relevant material was found across
+        semantic and keyword search. This system can only answer
+        questions grounded in the ingested document set.
+
+# ============================================================
+# VERSIONING AND ROLLBACK
+# ============================================================
+versioning:
+  strategy: semantic versioning (MAJOR.MINOR.PATCH)
+  breaking_change:
+    definition: >
+      Any modification to output schema, guardrails, or
+      failure_mode enum values. Requires MAJOR version bump.
+    examples:
+      - Adding or removing an output field
+      - Adding or removing a failure mode
+      - Changing a guardrail rule
+  non_breaking:
+    definition: >
+      Prompt wording, failure message text, threshold tuning,
+      system prompt refinements that do not alter output contract.
+    examples:
+      - Threshold value adjustment based on evaluation results
+      - Failure message wording improvements
+      - System prompt tone adjustments
+  rollback:
+    strategy: >
+      Previous version files retained in /charters directory.
+      Active version referenced in config.yaml.
+      Evaluation harness runs against both versions before
+      promoting a new version to production.
+  storage: charters/legal_qa_v{version}.yaml

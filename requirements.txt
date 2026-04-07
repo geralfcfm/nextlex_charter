@@ -1,0 +1,44 @@
+# ============================================================
+# NEXTLEX DEPENDENCIES
+# Tested with Python 3.11.9 on macOS (Apple Silicon)
+#
+# IMPORTANT: transformers must stay at 4.x.
+# transformers 5.x enables SDPA by default, which causes SIGABRT
+# or NaN logits for cross-encoder/sentence-transformer inference
+# on this platform with torch 2.9.1.
+# ============================================================
+
+# --- LLM clients ---
+anthropic==0.89.0
+openai==2.30.0
+
+# --- LlamaIndex stack ---
+llama-index-core==0.14.20
+llama-index-embeddings-huggingface==0.7.0
+llama-index-vector-stores-lancedb==0.5.0
+llama-index-llms-anthropic==0.11.2
+
+# --- Vector store ---
+lancedb==0.30.2
+tantivy==0.25.1          # BM25 full-text index for LanceDB hybrid search
+
+# --- Embeddings / reranking ---
+sentence-transformers==5.3.0
+torch==2.9.1
+transformers==4.57.6     # MUST be 4.x — see note above
+huggingface_hub==0.36.2
+safetensors==0.7.0
+tokenizers==0.22.2
+
+# --- Document loading ---
+PyMuPDF==1.27.2.2
+beautifulsoup4==4.14.3
+requests==2.32.5
+
+# --- Config / validation ---
+pyyaml==6.0.3
+jsonschema==4.26.0
+
+# --- Data / evaluation ---
+numpy==2.3.5
+pandas==2.3.3

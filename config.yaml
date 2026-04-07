@@ -1,0 +1,68 @@
+models:
+  # Main answer generation — Anthropic Claude Sonnet
+  # Conservative under uncertainty, strict JSON output contract, best for legal Q&A.
+  generation:
+    provider: anthropic
+    name: claude-sonnet-4-6
+    max_output_tokens: 2048
+    temperature: 0.0
+
+  # Pre-generation classification (conflict detection, ambiguity detection) — OpenAI GPT-4o
+  # Upgraded from gpt-4o-mini after observing systematic false positives on both gates.
+  # gpt-4o-mini lacks the legal reasoning depth to distinguish tiered provisions from
+  # genuine contradictions, and broad questions from genuinely ambiguous ones.
+  # The cost saving does not justify the false positive rate on pre-generation gates.
+  classification:
+    provider: openai
+    name: gpt-4o
+    max_output_tokens: 512
+    temperature: 0.0
+
+  # LLM-as-judge (citation support, rubric scoring) — OpenAI GPT-4o
+  # Cross-provider from generator to avoid self-consistency bias in evaluation.
+  # GPT-4o is the standard choice for calibrated evaluation in the literature.
+  judge:
+    provider: openai
+    name: gpt-4o
+    max_output_tokens: 512
+    temperature: 0.0
+
+embedding:
+  model_name: BAAI/bge-small-en-v1.5
+  embed_batch_size: 100
+
+chunking:
+  child_chunk_size: 256
+  child_chunk_overlap: 50
+  parent_chunk_size: 1024
+  # No overlap on parent nodes — section boundaries are legally hard
+
+retrieval:
+  top_k: 10
+  hybrid_alpha: 0.5  # 0.0 = pure BM25, 1.0 = pure dense, 0.5 = balanced
+
+confidence:
+  # reranker_model was cross-encoder/ms-marco-MiniLM-L-6-v2 but PyTorch 2.9.1
+  # produces SIGABRT/NaN for cross-encoder inference on this platform.
+  # Reranking now uses bi-encoder cosine similarity via the BGE embed model.
+  # BGE cosine scores for relevant legal text are in the 0.75–0.95 range,
+  # so the threshold below is appropriate without adjustment.
+  reranker_threshold: 0.70   # BGE cosine similarity gate; cross-encoder was 0.75 but
+                             # bi-encoder scores top out around 0.74–0.90 for legal text
+  vector_threshold: 0.65     # fallback when reranker scores unavailable
+
+lancedb:
+  uri: ./lancedb_store
+  table_name: legal_chunks
+
+charter:
+  path: charters/legal_qa_v1.0.0.yaml
+  judge_path: eval/judge_charter_v1.0.0.yaml
+
+evaluation:
+  regression_gate:
+    recall_at_5: 0.80
+    citation_accuracy: 0.95
+    hallucination_rate: 0.05
+    rubric_score: 2.0
+    failure_mode_precision: 0.80

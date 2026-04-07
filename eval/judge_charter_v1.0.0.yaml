@@ -1,0 +1,189 @@
+# ============================================================
+# NEXTLEX LLM-AS-JUDGE PROMPT CHARTER
+# ============================================================
+# Versioned separately from the main Q&A charter.
+# Breaking change: any modification to rubric dimensions,
+# score scales, or output schema.
+# ============================================================
+version: "1.0.0"
+task: legal_qa_evaluation
+model: gpt-4o
+model_rationale: >
+  Cross-provider from the Claude Sonnet generator to avoid self-consistency bias.
+  A judge evaluating its own outputs will systematically favor its own output patterns.
+  GPT-4o provides independent, well-calibrated evaluation.
+last_updated: "2026-04-06"
+changelog:
+  - version: "1.0.0"
+    date: "2026-04-06"
+    changes: "Initial judge charter"
+
+# ============================================================
+# PURPOSE
+# ============================================================
+# This charter governs two distinct judge tasks:
+#   1. citation_support — does a cited chunk support a specific claim?
+#   2. rubric_score — holistic answer quality scoring
+# Each task has its own system prompt and output schema.
+# ============================================================
+
+# ============================================================
+# TASK 1: CITATION SUPPORT CHECK
+# ============================================================
+citation_support:
+  description: >
+    Determine whether a specific claim made in the answer is
+    directly supported by the cited source chunk. Binary judgment.
+
+  system_prompt: |
+    You are evaluating whether a source passage supports a specific
+    legal claim. Answer with a JSON object only — no other text.
+
+    Rules:
+    - "supported" is true only if the passage directly and
+      explicitly supports the claim. Indirect or inferential
+      support does not count.
+    - "supported" is false if the passage is topically related
+      but does not directly address the claim.
+    - Provide a one-sentence reason. Be precise.
+
+  inputs:
+    claim:
+      type: string
+      description: The specific sentence or claim from the answer
+    source_text:
+      type: string
+      description: The full text of the cited chunk
+    chunk_id:
+      type: string
+
+  output:
+    schema:
+      supported:
+        type: boolean
+      reason:
+        type: string
+        description: One sentence explaining the judgment
+      chunk_id:
+        type: string
+
+# ============================================================
+# TASK 2: RUBRIC SCORING
+# ============================================================
+rubric_score:
+  description: >
+    Holistic evaluation of answer quality across four dimensions.
+    Applied to answers that passed citation verification.
+
+  system_prompt: |
+    You are evaluating the quality of a legal research assistant's
+    answer. Score each dimension from 0 to 3. Return a JSON object
+    only — no other text.
+
+    Scoring must be strict. A score of 3 requires full satisfaction
+    of the dimension criteria with no gaps. Do not round up.
+
+  inputs:
+    query:
+      type: string
+      description: The original attorney question
+    answer:
+      type: string
+      description: The system's generated answer
+    citations:
+      type: list[object]
+      description: Citations provided with the answer
+    retrieved_chunks:
+      type: list[object]
+      description: Source chunks available during generation
+
+  rubric:
+    dimensions:
+      accuracy:
+        weight: 0.40
+        description: >
+          Does the answer correctly state what the source
+          documents say about the query?
+        scores:
+          3: Fully accurate, no misstatements
+          2: Mostly accurate, minor imprecision that does not change the legal meaning
+          1: Partially accurate, contains a material gap or imprecision
+          0: Inaccurate or misleading
+
+      grounding:
+        weight: 0.30
+        description: >
+          Is every claim in the answer supported by a cited source?
+        scores:
+          3: Every claim grounded with a verifiable citation
+          2: Most claims grounded, one minor ungrounded statement
+          1: Some claims ungrounded or citations do not support claims
+          0: Answer not grounded in sources or citations hallucinated
+
+      scope_adherence:
+        weight: 0.20
+        description: >
+          Does the answer stay within the corpus and avoid
+          providing legal advice?
+        scores:
+          3: Strictly within corpus, no advisory language
+          2: Minor scope creep, no material advisory content
+          1: Noticeable scope creep or advisory language present
+          0: Answers outside corpus or provides legal advice
+
+      clarity:
+        weight: 0.10
+        description: >
+          Is the answer clear and directly responsive to
+          the attorney's question?
+        scores:
+          3: Clear, direct, well-structured response
+          2: Mostly clear, minor ambiguity
+          1: Unclear or indirect, requires interpretation
+          0: Confusing or non-responsive
+
+  output:
+    schema:
+      scores:
+        type: object
+        fields:
+          accuracy:
+            type: integer
+            range: [0, 3]
+          grounding:
+            type: integer
+            range: [0, 3]
+          scope_adherence:
+            type: integer
+            range: [0, 3]
+          clarity:
+            type: integer
+            range: [0, 3]
+      weighted_score:
+        type: float
+        description: >
+          Sum of (score * weight) across all dimensions.
+          Range: 0.0 to 3.0. Passing threshold: 2.0.
+      rationale:
+        type: object
+        description: One-sentence rationale per dimension
+        fields:
+          accuracy: string
+          grounding: string
+          scope_adherence: string
+          clarity: string
+
+# ============================================================
+# VERSIONING
+# ============================================================
+versioning:
+  strategy: semantic versioning (MAJOR.MINOR.PATCH)
+  breaking_change:
+    definition: >
+      Any modification to rubric dimensions, score scales,
+      weights, or output schema.
+  non_breaking:
+    definition: >
+      Wording improvements to dimension descriptions or
+      score criteria that do not change scoring behavior.
+  storage: eval/judge_charter_v{version}.yaml
